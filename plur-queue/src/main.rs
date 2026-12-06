@@ -526,7 +526,10 @@ async fn cmd_reschedule(db: &Database, post_id: &str, time: &str) -> Result<()> 
     // Update scheduled_at in database
     db.update_post_schedule(post_id, Some(new_time)).await?;
 
-    println!("Rescheduled post {} for {}", post_id, new_time);
+    let when = chrono::DateTime::from_timestamp(new_time, 0)
+        .map(|dt| dt.format("%Y-%m-%d %H:%M UTC").to_string())
+        .unwrap_or_else(|| new_time.to_string());
+    println!("Rescheduled post {} for {} ({})", post_id, when, new_time);
     Ok(())
 }
 
@@ -571,7 +574,9 @@ fn parse_relative_adjustment(time: &str, current_scheduled: Option<i64>) -> Resu
     let seconds = duration.as_secs() as i64;
 
     let new_time = if is_addition {
-        current + seconds
+        // An overdue post is pushed back from now. Measured from its old
+        // time, "+2h" on a post two weeks late would still be in the past.
+        current.max(chrono::Utc::now().timestamp()) + seconds
     } else {
         current - seconds
     };

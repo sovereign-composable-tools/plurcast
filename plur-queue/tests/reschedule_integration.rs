@@ -289,3 +289,40 @@ async fn test_reschedule_shows_new_time() {
         .stdout(predicate::str::contains("Rescheduled post"))
         .stdout(predicate::str::contains("for"));
 }
+
+#[tokio::test]
+async fn test_reschedule_relative_addition_on_overdue_post_counts_from_now() {
+    let (_temp_dir, config_path, db_path) = setup_test_env().await;
+    let post_id = create_scheduled_post(&db_path).await;
+
+    // Make the post two weeks overdue
+    let db = libplurcast::Database::new(&db_path).await.unwrap();
+    let now = chrono::Utc::now().timestamp();
+    db.update_post_schedule(&post_id, Some(now - 14 * 86_400))
+        .await
+        .unwrap();
+
+    let mut cmd = Command::cargo_bin("plur-queue").unwrap();
+
+    cmd.env("PLURCAST_CONFIG", &config_path)
+        .arg("reschedule")
+        .arg(&post_id)
+        .arg("+1h")
+        .assert()
+        .success()
+        .stdout(predicate::str::contains("UTC"));
+
+    let new_time = db
+        .get_post(&post_id)
+        .await
+        .unwrap()
+        .unwrap()
+        .scheduled_at
+        .unwrap();
+    let diff = new_time - now;
+    assert!(
+        (3590..=3660).contains(&diff),
+        "An overdue post should land ~1 hour from now, got {}s",
+        diff
+    );
+}
